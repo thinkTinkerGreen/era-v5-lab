@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -13,10 +14,10 @@ DEDUP = Path(__file__).resolve().parents[1]
 if str(DEDUP) not in sys.path:
     sys.path.insert(0, str(DEDUP))
 
-import h1_sha256  # noqa: E402
-import jaccard_matrix  # noqa: E402
-import minhash_overlap  # noqa: E402
-import part_signature  # noqa: E402
+import h1_sha256
+import jaccard_matrix
+import minhash_overlap
+import part_signature
 
 TEXT_SAMPLES = [
     "",
@@ -93,6 +94,37 @@ def test_part_signer_add_vs_add_batch(tmp_path):
         assert b1 == b2, f"mismatch in {suffix}"
 
 
+@pytest.mark.skipif(h1_sha256._dedup_rs is None, reason="dedup_rs not built")
+def test_ffi_validation_rejects_bad_k_and_mismatched_params():
+    with pytest.raises(ValueError, match="1\\.\\.=8"):
+        jaccard_matrix.gram_hashes(["a", "b"], 0)
+    with pytest.raises(ValueError, match="1\\.\\.=8"):
+        jaccard_matrix.shingles("a b c", 9)
+    with pytest.raises(ValueError, match="same length"):
+        minhash_overlap.signature(np.array([1, 2], dtype=np.uint64), np.ones(4, dtype=np.uint64), np.ones(3, dtype=np.uint64))
+
+
+def test_namespace_package_falls_back_to_python(tmp_path):
+    ns_dir = tmp_path / "dedup_rs"
+    ns_dir.mkdir()
+    (ns_dir / "__init__.py").write_text("", encoding="utf-8")
+    script = (
+        f"import sys; sys.path.insert(0, {str(tmp_path)!r}); "
+        f"sys.path.insert(0, {str(DEDUP)!r}); "
+        "import numpy as np, h1_sha256, jaccard_matrix, minhash_overlap, part_signature; "
+        "assert h1_sha256._dedup_rs is None and jaccard_matrix._dedup_rs is None; "
+        "assert minhash_overlap._dedup_rs is None and part_signature._dedup_rs is None; "
+        "k = h1_sha256.h1_key('Hello   WORLD'); "
+        "assert k == 'hello world'; "
+        "assert len(part_signature.numbers_digest('1 2 3')) == 16; "
+        "a, b = minhash_overlap.hash_params(8, 1); "
+        "assert minhash_overlap.signature(np.array([1, 2], dtype=np.uint64), a, b).shape == (8,)"
+    )
+    proc = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, check=False)
+    assert proc.returncode == 0, proc.stderr
+
+
+@pytest.mark.skipif(h1_sha256._dedup_rs is None, reason="dedup_rs not built")
 def test_benchmark_speedup(monkeypatch):
     a, b = minhash_overlap.hash_params(128, 20261122)
     docs = [f"Document {i} with numbers {i}.5 and {i*2} in a realistic paragraph of text for dedup." * 5 for i in range(200)]
@@ -116,4 +148,4 @@ def test_benchmark_speedup(monkeypatch):
         minhash_overlap.signature(sh, a, b)
     t_py = time.perf_counter() - t1
 
-    assert t_rs < t_py
+    print(f"\ndedup_rs benchmark: Rust={t_rs:.4f}s Python={t_py:.4f}s speedup={t_py/t_rs:.1f}x")

@@ -4,6 +4,7 @@ use blake2::digest::{Update, VariableOutput};
 use blake2::Blake2bVar;
 use casefold_table::{CASEFOLD, DECIMAL_RANGES};
 use numpy::{PyArray1, PyReadonlyArray1};
+use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyBytes;
 use rayon::prelude::*;
@@ -422,16 +423,22 @@ fn h1_key_rs(text: &str) -> Option<String> {
 }
 
 #[pyfunction]
-fn gram_hashes_rs<'py>(py: Python<'py>, units: Vec<String>, k: usize) -> Bound<'py, PyBytes> {
+fn gram_hashes_rs<'py>(py: Python<'py>, units: Vec<String>, k: usize) -> PyResult<Bound<'py, PyBytes>> {
+    if k == 0 || k > POSITION.len() {
+        return Err(PyValueError::new_err(format!("k must be in 1..={}, got {k}", POSITION.len())));
+    }
     let refs: Vec<&str> = units.iter().map(|s| s.as_str()).collect();
     let bytes = gram_hashes_bytes(&refs, k);
-    PyBytes::new(py, &bytes)
+    Ok(PyBytes::new(py, &bytes))
 }
 
 #[pyfunction]
-fn shingles_rs<'py>(py: Python<'py>, key: &str, k: usize) -> (Bound<'py, PyBytes>, usize) {
+fn shingles_rs<'py>(py: Python<'py>, key: &str, k: usize) -> PyResult<(Bound<'py, PyBytes>, usize)> {
+    if k == 0 || k > POSITION.len() {
+        return Err(PyValueError::new_err(format!("k must be in 1..={}, got {k}", POSITION.len())));
+    }
     if key.is_empty() {
-        return (PyBytes::new(py, &[]), 0);
+        return Ok((PyBytes::new(py, &[]), 0));
     }
     let words: Vec<&str> = key.split(' ').collect();
     let n_words = words.len();
@@ -440,7 +447,7 @@ fn shingles_rs<'py>(py: Python<'py>, key: &str, k: usize) -> (Bound<'py, PyBytes
     } else {
         gram_hashes_bytes(&[key], 1)
     };
-    (PyBytes::new(py, &bytes), n_words)
+    Ok((PyBytes::new(py, &bytes), n_words))
 }
 
 #[pyfunction]
@@ -459,6 +466,9 @@ fn signature_rs<'py>(
     let s_s = shingles.as_slice()?;
     let a_s = a.as_slice()?;
     let b_s = b.as_slice()?;
+    if a_s.len() != b_s.len() {
+        return Err(PyValueError::new_err("a and b must have the same length"));
+    }
     let out = signature_inner(s_s, a_s, b_s);
     Ok(PyArray1::from_vec(py, out))
 }
@@ -473,6 +483,12 @@ fn sign_prose_batch_rs<'py>(
 ) -> PyResult<Vec<Option<(usize, Vec<u64>, Vec<u64>, [u8; 32], [u8; 16])>>> {
     let a_vec = a.as_slice()?.to_vec();
     let b_vec = b.as_slice()?.to_vec();
+    if a_vec.len() != b_vec.len() {
+        return Err(PyValueError::new_err("a and b must have the same length"));
+    }
+    if k == 0 || k > POSITION.len() {
+        return Err(PyValueError::new_err(format!("k must be in 1..={}, got {k}", POSITION.len())));
+    }
     let res = py.allow_threads(|| {
         texts
             .par_iter()

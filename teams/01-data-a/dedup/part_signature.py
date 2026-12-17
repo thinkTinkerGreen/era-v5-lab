@@ -61,6 +61,11 @@ from overlap_rules import NUMBERS, code_shingles, domain  # noqa: E402
 
 try:
     import dedup_rs as _dedup_rs
+    if not (
+        callable(getattr(_dedup_rs, "numbers_digest_rs", None))
+        and callable(getattr(_dedup_rs, "sign_prose_batch_rs", None))
+    ):
+        _dedup_rs = None
 except ImportError:
     _dedup_rs = None
 

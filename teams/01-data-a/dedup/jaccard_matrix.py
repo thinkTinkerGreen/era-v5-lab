@@ -31,6 +31,11 @@ import argparse, json, os, sys, time
 
 try:
     import dedup_rs as _dedup_rs
+    if not (
+        callable(getattr(_dedup_rs, "gram_hashes_rs", None))
+        and callable(getattr(_dedup_rs, "shingles_rs", None))
+    ):
+        _dedup_rs = None
 except ImportError:
     _dedup_rs = None
 from collections import Counter

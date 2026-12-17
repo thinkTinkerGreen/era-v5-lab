@@ -34,6 +34,8 @@ import argparse, csv, hashlib, json, os, re, sys, time, unicodedata
 
 try:
     import dedup_rs as _dedup_rs
+    if not callable(getattr(_dedup_rs, "h1_key_rs", None)):
+        _dedup_rs = None
 except ImportError:
     _dedup_rs = None
 from collections import Counter, defaultdict

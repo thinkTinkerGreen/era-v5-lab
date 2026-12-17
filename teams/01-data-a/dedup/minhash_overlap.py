@@ -221,6 +221,8 @@ def mix(z):
 
 try:
     import dedup_rs as _dedup_rs
+    if not callable(getattr(_dedup_rs, "signature_rs", None)):
+        _dedup_rs = None
 except ImportError:
     _dedup_rs = None
 
